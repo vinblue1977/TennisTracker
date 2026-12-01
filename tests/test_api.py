@@ -449,3 +449,8 @@ def test_photo_thumbnail_is_optional_and_removed_with_the_photo(bucket) -> None:
     assert by_id[plain]["thumb"] is None and f"{signed['id']}_t.jpg" in by_id[signed["id"]]["thumb"]
     assert call("DELETE /me/photos/{id}", match_id=signed["id"])[0] == 200
     assert "Contents" not in bucket.list_objects_v2(Bucket="photos", Prefix=f"owner/{signed['id']}")
+
+
+def test_warmup_event_returns_without_needing_sign_in(table) -> None:
+    assert api.handler({"warmup": True}, None) == {"warm": True}
+    assert api.handler({"warmup": "yes", "routeKey": "GET /me/profile"}, None)["statusCode"] == 401  # only a real True counts

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api, initApi } from './api';
-import { initAuth } from './auth';
+import { hasSession, initAuth } from './auth';
 import { TabBar } from './components/TabBar';
 import { formatTime } from './data';
 import { loadConfig } from './config';
 import { isMock } from './env';
-import { readSnapshot, saveSnapshot } from './offline';
+import { readConfig, readSnapshot, saveSnapshot } from './offline';
 import { Home } from './screens/Home';
 import { MatchDetail } from './screens/MatchDetail';
 import { Matches } from './screens/Matches';
@@ -89,8 +89,18 @@ export function App() {
   const wide = useWide();
 
   useEffect(() => {
+    // Signed in before: show the copy kept from the last visit at once, then replace it with fresh data.
+    const kept = !isMock() && hasSession() ? readSnapshot() : null;
+    const shown: Data | null = kept && { ...kept.data, vapidKey: readConfig()?.vapidPublicKey ?? '' };
+    if (shown) setState({ kind: 'ready', data: shown });
+    const untouched = (prev: State) => prev.kind === 'ready' && prev.data === shown; // still the kept copy: nothing saved meanwhile
     loadData()
-      .then((data) => data && (setLoadedAt(Date.now()), setState({ kind: 'ready', data })))
+      .then((data) => {
+        if (!data) return;
+        setState((prev) => (prev.kind === 'ready' && !untouched(prev) ? prev : { kind: 'ready', data }));
+        if (!shown || dataRef.current === shown) setLoadedAt(Date.now()); // only when the fresh data replaced the screen
+      })
+      // A rejected sign-in must not hide behind the kept copy.
       .catch((e: Error) => setState({ kind: 'error', message: e.message }));
   }, []);
 

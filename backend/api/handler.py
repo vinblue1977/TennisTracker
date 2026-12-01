@@ -29,6 +29,9 @@ SYNC_FIELDS = ("status", "lastRunAt", "consecutiveFailures")
 
 
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    if event.get("warmup") is True:  # the keep-warm schedule: keeps a container ready and boto3's data files loaded
+        boto3.resource("dynamodb")
+        return {"warm": True}
     table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])  # pyright: ignore[reportAttributeAccessIssue]
     if event.get("routeKey") == "GET /widget":  # the only route without sign-in: a revocable token instead
         return _widget(table, (event.get("headers") or {}).get("x-widget-token", ""))
