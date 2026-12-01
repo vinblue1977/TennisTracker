@@ -13,6 +13,8 @@ from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_cloudwatch_actions as cw_actions
 from aws_cdk import aws_cognito as cognito
 from aws_cdk import aws_dynamodb as dynamodb
+from aws_cdk import aws_events as events
+from aws_cdk import aws_events_targets as targets
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_logs as logs
@@ -236,6 +238,14 @@ class Web(Construct):
             log_group=logs.LogGroup(self, "ApiLogs", retention=logs.RetentionDays.TWO_WEEKS),
         )
         self.api_fn: lambda_.Function = fn  # the deploy smoke test invokes it directly
+        # Keep one container warm so opening the app is not a cold start (~2 s). Every 10 minutes from 10:00 to 04:59 UTC
+        # (5 am to 11 pm EST, 6 am to midnight EDT); nothing overnight. ~100 free invocations a day. One container only.
+        events.Rule(
+            self,
+            "ApiKeepWarm",
+            schedule=events.Schedule.cron(minute="0/10", hour="10-23,0-4"),
+            targets=[targets.LambdaFunction(fn, event=events.RuleTargetInput.from_object({"warmup": True}))],  # pyright: ignore[reportArgumentType]
+        )
         CfnOutput(Stack.of(self), "ApiFunction", value=fn.function_name)
         table.grant_read_write_data(fn)
         # The app's own function: a burst of crashes (3 in 5 minutes) emails the alert topic.

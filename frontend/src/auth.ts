@@ -115,6 +115,9 @@ export async function login(): Promise<void> {
   );
 }
 
+/** True when tokens are kept on this device (the sign-in itself is checked later, when the data loads). */
+export const hasSession = (): boolean => load() !== null;
+
 export const addPasskeyUrl = () => authUrl('/passkeys/add', { redirect_uri: redirectUri() });
 
 export async function logout(): Promise<void> {

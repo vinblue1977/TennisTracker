@@ -279,3 +279,12 @@ def test_deploy_role_may_invoke_only_the_api_function() -> None:
     function = found[0]["Resource"]["Fn::GetAtt"]  # [logical id, "Arn"]: exactly one function, no wildcard
     assert function[1] == "Arn" and function[0].startswith("WebApi")
     template.has_output("ApiFunction", {"Value": {"Ref": function[0]}})
+
+
+def test_api_is_kept_warm_every_10_minutes_by_day_only() -> None:
+    template = _template()
+    all_rules = template.find_resources("AWS::Events::Rule").values()
+    rules = [r for r in all_rules if "warmup" in json.dumps(r["Properties"]["Targets"])]
+    assert len(rules) == 1
+    assert rules[0]["Properties"]["ScheduleExpression"] == "cron(0/10 10-23,0-4 * * ? *)"
+    assert json.dumps(rules[0]["Properties"]["Targets"][0]["Input"]) == json.dumps('{"warmup":true}')
