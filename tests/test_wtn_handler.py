@@ -138,3 +138,15 @@ def test_cli_syncs_everyone_prints_no_user_id_and_fails_the_run_on_error(aws, mo
 
     monkeypatch.setattr(h, "fetch_history", fail)
     assert cli.main() == 1
+
+
+def test_cli_with_a_user_syncs_only_that_user(aws, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    from wtn_sync import cli
+
+    table, _ = aws
+    table.put_item(Item={"PK": "USER#other", "SK": "PROFILE", "tennisId": "TEST-ID-OTHER"})
+    asked: list[str] = []
+    monkeypatch.setattr(h, "fetch_history", lambda tid, start, end: asked.append(tid) or PAYLOAD)
+    monkeypatch.setenv("WTN_USER", "owner")
+    assert cli.main() == 0 and asked == ["TEST-ID-ME"]
+    assert "synced 1 profile(s)" in capsys.readouterr().out

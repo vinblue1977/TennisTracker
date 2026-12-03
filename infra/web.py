@@ -24,7 +24,7 @@ from aws_cdk import aws_sns as sns
 from cdk_nag import NagPackSuppression, NagSuppressions, RegexAppliesTo
 from constructs import Construct
 
-from infra.push import grant_vapid
+from infra.push import DISPATCH_TOKEN_PARAM, grant_param, grant_vapid
 
 DEV_ORIGIN = "http://localhost:5173"
 
@@ -38,7 +38,6 @@ class Web(Construct):
         table: dynamodb.ITableV2,
         site_dir: str,
         calendar_fn: lambda_.IFunction,
-        wtn_fn: lambda_.IFunction,
         layer: lambda_.ILayerVersion,
         push_env: dict[str, str],
         topic: sns.ITopic,
@@ -231,7 +230,8 @@ class Web(Construct):
                 "TABLE_NAME": table.table_name,
                 "PHOTO_BUCKET": photos.bucket_name,
                 "CALENDAR_FUNCTION": calendar_fn.function_name,
-                "WTN_FUNCTION": wtn_fn.function_name,
+                "WTN_WORKFLOW_REPO": "vinblue1977/TennisTracker",  # "Sync now" starts its wtn-sync workflow
+                "DISPATCH_TOKEN_PARAM": DISPATCH_TOKEN_PARAM,
                 **push_env,
             },
             layers=[layer],
@@ -264,7 +264,7 @@ class Web(Construct):
         )
         grant_vapid(fn)  # "send a test"
         calendar_fn.grant_invoke(fn)  # sync right after the calendar link is saved
-        wtn_fn.grant_invoke(fn)  # "Sync now" for WTN
+        grant_param(fn, DISPATCH_TOKEN_PARAM)  # "Sync now" starts the WTN workflow on GitHub
         api = apigw.HttpApi(
             self,
             "HttpApi",

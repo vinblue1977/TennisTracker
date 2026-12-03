@@ -56,10 +56,10 @@ class TennisTrackerStack(Stack):
             description="Locked runtime dependencies (layer/requirements-layer.txt)",
         )
         self.push_env = {"VAPID_KEY_PARAM": VAPID_PARAM, "VAPID_SUBJECT": "https://github.com/vinblue1977/TennisTracker"}
-        # ITF's Cloudflare challenges AWS IPs (since 2026-12-02), so the scheduled WTN sync runs on GitHub Actions
-        # (.github/workflows/wtn-sync.yml). This Lambda stays for "Sync now" and has no schedule.
+        # ITF's Cloudflare challenges AWS IPs (since 2026-12-02), so the WTN sync runs on GitHub Actions
+        # (.github/workflows/wtn-sync.yml, also started by "Sync now"). This Lambda is unused; remove it (ROADMAP).
         self.scheduled_fns: list[lambda_.Function] = []
-        wtn = self._scheduled("WtnSync", "wtn_sync.handler.handler", [], topic)
+        self._scheduled("WtnSync", "wtn_sync.handler.handler", [], topic)
         calendar = self._scheduled(
             "CalendarSync", "calendar_sync.handler.handler", [events.Schedule.rate(Duration.minutes(15))], topic
         )
@@ -73,7 +73,6 @@ class TennisTrackerStack(Stack):
             table=self.table,
             site_dir=site_dir,
             calendar_fn=calendar,  # pyright: ignore[reportArgumentType]
-            wtn_fn=wtn,  # pyright: ignore[reportArgumentType]
             layer=self.layer,
             push_env=self.push_env,
             topic=topic,  # pyright: ignore[reportArgumentType]
