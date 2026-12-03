@@ -3,6 +3,7 @@
 import io
 import json
 from decimal import Decimal
+from http.client import HTTPMessage
 from pathlib import Path
 
 import pytest
@@ -95,6 +96,7 @@ def test_fetch_history_sends_query_and_returns_payload(monkeypatch: pytest.Monke
         sent["body"] = json.loads(request.data)
         sent["agent"] = request.get_header("User-agent")
         sent["timeout"] = timeout
+        sent["origin"] = request.get_header("Origin")
         return io.BytesIO(json.dumps(PAYLOAD).encode())
 
     monkeypatch.setattr(client.urllib.request, "urlopen", fake_urlopen)
@@ -102,6 +104,20 @@ def test_fetch_history_sends_query_and_returns_payload(monkeypatch: pytest.Monke
     assert sent["body"]["variables"] == {"t": ME, "start": "2010-01-01", "end": "2026-10-16"}
     assert sent["timeout"] == client.TIMEOUT_SECONDS
     assert sent["agent"] == client.USER_AGENT  # the default Python agent gets 403
+    assert sent["agent"].startswith("Mozilla/5.0") and sent["origin"] == "https://www.itftennis.com"
+
+
+def test_fetch_history_reports_http_error_detail(monkeypatch: pytest.MonkeyPatch) -> None:
+    def deny(request, timeout):
+        headers = HTTPMessage()
+        headers["cf-mitigated"] = "challenge"
+        raise client.urllib.error.HTTPError(
+            request.full_url, 403, "Forbidden", headers, io.BytesIO(b"<html><b>Just a moment...</b></html>")
+        )
+
+    monkeypatch.setattr(client.urllib.request, "urlopen", deny)
+    with pytest.raises(client.WtnApiError, match=r"403.*cf-mitigated=challenge Just a moment\.\.\.$"):
+        client.fetch_history(ME, "2010-01-01", "2026-10-16")
 
 
 def test_fetch_history_raises_on_api_errors(monkeypatch: pytest.MonkeyPatch) -> None:
