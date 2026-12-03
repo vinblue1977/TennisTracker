@@ -7,7 +7,7 @@ Finished items move to **Done**. Cost so far ≈ $0; target ≈ $0.05–0.15/mon
 - [x] Planning and mockup (iPhone-first, dark mode)
 - [x] Repo + CI: title check, Python/TS checks, CodeQL, Dependabot, privacy guard, branch protection
 - [x] AWS foundation: data table, deploy role, auto-deploy on merge
-- [x] WTN sync: Lambda (Wed ×2 + Thu), failure email, first import
+- [x] WTN sync: GitHub Actions (Wed ×2 + Thu; ITF's Cloudflare blocks AWS IPs since 2026-12-02), issue on failure, first import
 - [x] Sign-in (passkeys), `/me` API, hosting URL; faster parallel CI
 - [x] README refresh; `make check` runs all CI checks locally
 - [x] Sign-in account and passkey created
@@ -86,7 +86,9 @@ Finished items move to **Done**. Cost so far ≈ $0; target ≈ $0.05–0.15/mon
 
 ## Watch
 
-- [ ] ITF reply on API access; drop the curl User-Agent if granted
+- [ ] "Sync now" for WTN fails (ITF blocks the Lambda): make it dispatch the wtn-sync workflow, or hide it
+- [ ] Watch: GitHub disables scheduled workflows after 60 days without repo activity (wtn-sync.yml); Dependabot keeps it alive
+- [ ] ITF reply on API access (emailed Dec 2026); if granted, drop the browser headers and move the sync back to the Lambda
 - [ ] Renew the outside-PR block before 15 Apr 2027
 - [ ] Re-archive the Access Analyzer finding if the deploy role is replaced
 - [ ] Move the Lambdas to Python 3.15 once it is generally available (preview since Aug 2026)

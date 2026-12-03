@@ -1,4 +1,7 @@
-"""Lambda (Wed twice, Thu once): syncs WTN for every profile with a TennisID and records the result."""
+"""Syncs WTN for every profile with a TennisID and records the result.
+
+The Lambda runs this for "Sync now"; the scheduled run is `wtn_sync.cli` on GitHub Actions (ITF blocks AWS IPs).
+"""
 
 import os
 from datetime import UTC, datetime, timedelta
@@ -39,7 +42,7 @@ def profiles(table: Any) -> list[dict[str, Any]]:
         kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
 
-def sync_user(table: Any, profile: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
+def sync_user(table: Any, profile: dict[str, Any], now: datetime | None = None, push_changes: bool = True) -> dict[str, Any]:
     now = now or datetime.now(UTC)
     pk = profile["PK"]
     user_id = pk.removeprefix("USER#")

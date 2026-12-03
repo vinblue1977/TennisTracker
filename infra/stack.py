@@ -56,13 +56,10 @@ class TennisTrackerStack(Stack):
             description="Locked runtime dependencies (layer/requirements-layer.txt)",
         )
         self.push_env = {"VAPID_KEY_PARAM": VAPID_PARAM, "VAPID_SUBJECT": "https://github.com/vinblue1977/TennisTracker"}
-        # ITF publishes ratings (and their matches) around Wednesday: sync twice that day, once more Thursday as a safety net.
+        # ITF's Cloudflare challenges AWS IPs (since 2026-12-02), so the scheduled WTN sync runs on GitHub Actions
+        # (.github/workflows/wtn-sync.yml). This Lambda stays for "Sync now" and has no schedule.
         self.scheduled_fns: list[lambda_.Function] = []
-        wtn_times = [
-            events.Schedule.cron(minute="0", hour="11,23", week_day="WED"),
-            events.Schedule.cron(minute="0", hour="11", week_day="THU"),
-        ]
-        wtn = self._scheduled("WtnSync", "wtn_sync.handler.handler", wtn_times, topic)
+        wtn = self._scheduled("WtnSync", "wtn_sync.handler.handler", [], topic)
         calendar = self._scheduled(
             "CalendarSync", "calendar_sync.handler.handler", [events.Schedule.rate(Duration.minutes(15))], topic
         )
@@ -87,6 +84,7 @@ class TennisTrackerStack(Stack):
         github_repo: str = self.node.try_get_context("githubRepo") or ""
         if github_repo:
             self._github_deploy_role(github_repo, web.api_fn)
+            self._github_wtn_sync_role(github_repo)
 
     def _budget(self) -> None:
         """Emails the alert address at 80% of the monthly limit (actual) and 100% (forecast). Two budgets are free."""
@@ -254,3 +252,33 @@ class TennisTrackerStack(Stack):
             apply_to_children=True,
         )
         CfnOutput(self, "GitHubDeployRoleArn", value=role.role_arn)
+
+    def _github_wtn_sync_role(self, github_repo: str) -> None:
+        """Role for the scheduled WTN sync workflow: table items and the push key only, and only from this repo's main branch."""
+        role = iam.Role(
+            self,
+            "GitHubWtnSyncRole",
+            description=f"GitHub Actions WTN sync from {github_repo} (main branch only; table access only)",
+            max_session_duration=Duration.hours(1),
+            assumed_by=iam.WebIdentityPrincipal(  # pyright: ignore[reportArgumentType]
+                f"arn:{self.partition}:iam::{self.account}:oidc-provider/{GITHUB}",
+                conditions={
+                    "StringEquals": {
+                        f"{GITHUB}:aud": "sts.amazonaws.com",
+                        f"{GITHUB}:sub": f"repo:{github_repo}:ref:refs/heads/main",
+                    }
+                },
+            ),
+        )
+        # Sync (scan, get, put, batch write) plus web push to the user's devices (query; delete expired subscriptions).
+        self.table.grant(
+            role,
+            "dynamodb:Scan",
+            "dynamodb:GetItem",
+            "dynamodb:PutItem",
+            "dynamodb:BatchWriteItem",
+            "dynamodb:Query",
+            "dynamodb:DeleteItem",
+        )
+        grant_vapid(role)
+        CfnOutput(self, "GitHubWtnSyncRoleArn", value=role.role_arn)

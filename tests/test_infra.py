@@ -111,17 +111,32 @@ def test_no_deploy_role_without_repo() -> None:
     _template({}).resource_properties_count_is("AWS::IAM::Role", web_identity, 0)
 
 
-def test_wtn_sync_runs_wed_thu_and_alerts_on_crash() -> None:
+def test_wtn_lambda_has_no_schedule_and_alerts_on_crash() -> None:
     template = _template({"alertEmail": "alerts@example.com"})
     template.has_resource_properties("AWS::Lambda::Function", {"Runtime": "python3.14", "Handler": "wtn_sync.handler.handler"})
     functions = template.find_resources("AWS::Lambda::Function")
     wtn_fn = next(k for k, v in functions.items() if v["Properties"]["Handler"] == "wtn_sync.handler.handler")
-    target = Match.object_like({"Arn": {"Fn::GetAtt": [wtn_fn, "Arn"]}})
-    for expression in ("cron(0 11,23 ? * WED *)", "cron(0 11 ? * THU *)"):
-        rule = {"ScheduleExpression": expression, "Targets": [target]}
-        template.has_resource_properties("AWS::Events::Rule", rule)
+    for rule in template.find_resources("AWS::Events::Rule").values():  # the scheduled sync runs on GitHub (ITF blocks AWS)
+        assert all(wtn_fn not in str(t) for t in rule["Properties"]["Targets"])
     template.has_resource_properties("AWS::SNS::Subscription", {"Protocol": "email", "Endpoint": "alerts@example.com"})
     template.has_resource_properties("AWS::Logs::LogGroup", {"RetentionInDays": 14})
+
+
+def test_wtn_sync_role_is_table_and_push_key_only_and_main_branch_only() -> None:
+    template = _template({"githubRepo": "me/tennis"})
+    roles = template.find_resources("AWS::IAM::Role", {"Properties": {"Description": Match.string_like_regexp("WTN sync")}})
+    ((role_id, role),) = roles.items()
+    assert "repo:me/tennis:ref:refs/heads/main" in json.dumps(role["Properties"]["AssumeRolePolicyDocument"])
+    policies = template.find_resources("AWS::IAM::Policy")
+    statements = [
+        s
+        for p in policies.values()
+        if role_id in json.dumps(p["Properties"]["Roles"])
+        for s in p["Properties"]["PolicyDocument"]["Statement"]
+    ]
+    actions = {a for s in statements for a in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])}
+    table_actions = {"Scan", "GetItem", "PutItem", "BatchWriteItem", "Query", "DeleteItem"}
+    assert actions == {f"dynamodb:{a}" for a in table_actions} | {"ssm:GetParameter"}
 
 
 def test_two_alarms_total() -> None:
