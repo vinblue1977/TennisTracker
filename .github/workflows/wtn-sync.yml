@@ -1,0 +1,78 @@
+name: WTN sync
+
+# ITF's Cloudflare challenges AWS IPs (the Lambda got 403 from 2026-12-02), so the sync runs here: GitHub runners get through.
+# ITF publishes ratings around Wednesday: twice that day, once more Thursday as a safety net.
+# A failed run opens an issue (which emails the repo owner), once, until it is closed.
+
+on:
+  schedule:
+    - cron: "0 11,23 * * 3"
+    - cron: "0 11 * * 4"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04  # pinned; ubuntu-latest moves to 26 on 2026-10-19
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write   # GitHub OIDC -> short-lived credentials for the table-only role (main branch only)
+      issues: write
+    steps:
+      - name: Check the setup (deploy first, then set the secret and variable from the stack outputs)
+        run: |
+          : "${ROLE:?set the AWS_WTN_ROLE_ARN secret (stack output GitHubWtnSyncRoleArn)}"
+          : "${TABLE_NAME:?set the TABLE_NAME variable (stack output TableName)}"
+        env:
+          ROLE: ${{ secrets.AWS_WTN_ROLE_ARN }}
+          TABLE_NAME: ${{ vars.TABLE_NAME }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: "0.12.19"
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements*.txt
+            layer/requirements-layer.txt
+      - name: Install the locked runtime dependencies (hash-checked, no AWS credentials yet)
+        run: |
+          uv venv --seed --python "$(which python)" .venv
+          uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt  # boto3 (the Lambda runtime has it)
+          uv pip install --python .venv/bin/python --require-hashes --no-deps -r layer/requirements-layer.txt
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_WTN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
+          mask-aws-account-id: true  # public repo: logs are public
+          retry-max-attempts: 3
+      - name: Sync
+        working-directory: backend
+        run: ../.venv/bin/python -m wtn_sync.cli
+        env:
+          TABLE_NAME: ${{ vars.TABLE_NAME }}
+          VAPID_KEY_PARAM: /tennis-tracker/vapid-private-key  # SecureString read by the role; same as infra/push.py
+          VAPID_SUBJECT: https://github.com/vinblue1977/TennisTracker
+
+  alert-on-failure:
+    needs: sync
+    if: always() && needs.sync.result == 'failure'
+    runs-on: ubuntu-24.04  # pinned; ubuntu-latest moves to 26 on 2026-10-19
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - run: |
+          open="$(gh issue list --repo "$REPO" --state open --json title --jq '[.[]|select(.title==env.TITLE)]|length')"
+          if [ "$open" = 0 ]; then gh issue create --repo "$REPO" --title "$TITLE" --body "The WTN sync failed: $RUN_URL"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TITLE: WTN sync failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

@@ -117,3 +117,24 @@ def test_sync_now_for_a_user_without_tennis_id_does_nothing(aws, monkeypatch: py
     monkeypatch.setattr(h, "fetch_history", lambda tid, start, end: PAYLOAD)
     assert h.handler({"user": "other"}, None) == {"synced": []}
     assert h.handler({"user": "nobody"}, None) == {"synced": []}
+
+
+def test_cli_syncs_everyone_prints_no_user_id_and_fails_the_run_on_error(aws, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    from wtn_sync import cli
+
+    table, _ = aws
+    pushes: list[str] = []
+    monkeypatch.setattr(h, "notify", lambda table, user, title, body, url: pushes.append(body))
+    monkeypatch.setattr(h, "fetch_history", lambda tid, start, end: PAYLOAD)
+    assert cli.main() == 0  # first import: no push
+    table.put_item(Item={"PK": "USER#owner", "SK": "SYNC#WTN", "status": "ok", "matchCount": 4, "latestDate": "2020-01-01"})
+    assert cli.main() == 0
+    assert pushes and "new match" in pushes[0]  # the GitHub run sends the WTN-changed push
+    out = capsys.readouterr().out
+    assert "owner" not in out and "{'ok': 1}" in out  # the Actions log is public
+
+    def fail(tid, start, end):
+        raise WtnApiError("request failed: HTTP Error 403: Forbidden")
+
+    monkeypatch.setattr(h, "fetch_history", fail)
+    assert cli.main() == 1
