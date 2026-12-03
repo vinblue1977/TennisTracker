@@ -9,8 +9,17 @@ on:
     - cron: "0 11,23 * * 3"
     - cron: "0 11 * * 4"
   workflow_dispatch:
+    inputs:
+      user:
+        description: Sync only this user ("Sync now" in the app sets it); empty syncs everyone
+        required: false
+        default: ""
 
 permissions: {}
+
+concurrency:
+  group: wtn-sync  # "Sync now" taps and the schedule queue up instead of syncing the same profiles at once
+  cancel-in-progress: false
 
 jobs:
   sync:
@@ -57,6 +66,7 @@ jobs:
         run: ../.venv/bin/python -m wtn_sync.cli
         env:
           TABLE_NAME: ${{ vars.TABLE_NAME }}
+          WTN_USER: ${{ inputs.user }}
           VAPID_KEY_PARAM: /tennis-tracker/vapid-private-key  # SecureString read by the role; same as infra/push.py
           VAPID_SUBJECT: https://github.com/vinblue1977/TennisTracker
 

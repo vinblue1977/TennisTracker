@@ -196,12 +196,12 @@ export function App() {
     const [profile, upcoming] = import.meta.env.DEV && isMock() ? [data.profile, data.upcoming] : await Promise.all([api.profile(), api.upcoming()]);
     setState((prev) => (prev.kind === 'ready' ? { kind: 'ready', data: { ...prev.data, profile, upcoming } } : prev));
   };
-  // WTN syncs in the background: poll until the sync time changes (up to 40 s), then reload ratings and matches.
+  // WTN syncs in the background: poll until the sync time changes (up to 3 min), then reload ratings and matches.
   const onWtnSync = async () => {
     const before = data.profile.sync.lastRunAt;
     if (import.meta.env.DEV && isMock()) return true;
     await api.syncWtn();
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 45; i++) { // up to 3 min: a GitHub workflow run takes about a minute, more if queued
       await new Promise((resolve) => setTimeout(resolve, 4000));
       const profile = await api.profile().catch(() => null);
       if (!profile || profile.sync.lastRunAt === before) continue;

@@ -1,5 +1,6 @@
 """`/me` API on fake DynamoDB (moto) with made-up data."""
 
+import io
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -415,17 +416,30 @@ def test_synced_and_other_users_matches_cannot_be_changed(table) -> None:
     assert table.get_item(Key={"PK": "USER#owner", "SK": "MATCH#2026-10-02#wtn:m1"}).get("Item")
 
 
-def test_wtn_sync_now_starts_one_user_and_waits_a_minute_between_runs(table, monkeypatch: pytest.MonkeyPatch) -> None:
-    invoked: list[dict] = []
+def test_wtn_sync_now_starts_the_github_workflow_and_waits_a_minute_between_runs(table, monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list = []
 
-    class FakeLambda:
-        def invoke(self, **kwargs) -> None:
-            invoked.append(kwargs)
+    class FakeSsm:
+        def get_parameter(self, **kwargs):
+            assert kwargs["Name"] == "/p" and kwargs["WithDecryption"]
+            return {"Parameter": {"Value": "ghp_secret"}}
 
-    monkeypatch.setenv("WTN_FUNCTION", "wtn-fn")
-    monkeypatch.setattr(api.boto3, "client", lambda name: FakeLambda())
+    def fake_urlopen(request, timeout):
+        sent.append(request)
+        return io.BytesIO(b"")
+
+    monkeypatch.setenv("DISPATCH_TOKEN_PARAM", "/p")
+    monkeypatch.setenv("WTN_WORKFLOW_REPO", "me/tennis")
+    api._dispatch_token.cache_clear()
+    monkeypatch.setattr(api.boto3, "client", lambda name: FakeSsm())
+    monkeypatch.setattr(api.urllib.request, "urlopen", fake_urlopen)
     assert call("POST /me/wtn-sync") == (202, {"started": True})
-    assert invoked == [{"FunctionName": "wtn-fn", "InvocationType": "Event", "Payload": '{"user": "owner"}'}]
+    invoked = sent
+    assert sent[0].full_url == "https://api.github.com/repos/me/tennis/actions/workflows/wtn-sync.yml/dispatches"
+    assert sent[0].get_header("Authorization") == "Bearer ghp_secret" and json.loads(sent[0].data) == {
+        "ref": "main",
+        "inputs": {"user": "owner"},
+    }
 
     assert call("POST /me/wtn-sync")[0] == 429 and len(invoked) == 1  # a second tap while the first is starting
 
@@ -454,3 +468,20 @@ def test_photo_thumbnail_is_optional_and_removed_with_the_photo(bucket) -> None:
 def test_warmup_event_returns_without_needing_sign_in(table) -> None:
     assert api.handler({"warmup": True}, None) == {"warm": True}
     assert api.handler({"warmup": "yes", "routeKey": "GET /me/profile"}, None)["statusCode"] == 401  # only a real True counts
+
+
+def test_wtn_sync_now_reports_502_when_github_refuses(table, monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeSsm:
+        def get_parameter(self, **kwargs):
+            return {"Parameter": {"Value": "t"}}
+
+    def refuse(request, timeout):
+        raise OSError("HTTP Error 401: Unauthorized")
+
+    monkeypatch.setenv("DISPATCH_TOKEN_PARAM", "/p")
+    monkeypatch.setenv("WTN_WORKFLOW_REPO", "me/tennis")
+    api._dispatch_token.cache_clear()
+    monkeypatch.setattr(api.boto3, "client", lambda name: FakeSsm())
+    monkeypatch.setattr(api.urllib.request, "urlopen", refuse)
+    assert call("POST /me/wtn-sync") == (502, {"error": "could not start the sync"})
+    assert call("POST /me/wtn-sync")[0] == 502  # the slot was freed: a retry is not answered with 429

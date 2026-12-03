@@ -1,6 +1,6 @@
 """Syncs WTN for every profile with a TennisID and records the result.
 
-The Lambda runs this for "Sync now"; the scheduled run is `wtn_sync.cli` on GitHub Actions (ITF blocks AWS IPs).
+Run by `wtn_sync.cli` on GitHub Actions (schedule and "Sync now"): ITF blocks AWS IPs, so the Lambda below is unused.
 """
 
 import os

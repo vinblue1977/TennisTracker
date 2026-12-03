@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import secrets
+import urllib.request
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from functools import cache
@@ -417,8 +418,32 @@ def _put_calendar(table: Any, user: str, body: str | None) -> dict[str, Any]:
     return _json(200, {"connected": bool(url)})
 
 
+@cache
+def _dispatch_token() -> str:
+    param = boto3.client("ssm").get_parameter(Name=os.environ["DISPATCH_TOKEN_PARAM"], WithDecryption=True)
+    return str(param["Parameter"]["Value"])
+
+
+def _dispatch_wtn_workflow(user: str) -> None:
+    """Starts the wtn-sync workflow on main. ITF blocks AWS IPs, so the sync runs on GitHub (a Lambda can't fetch)."""
+    repo = os.environ["WTN_WORKFLOW_REPO"]
+    request = urllib.request.Request(  # noqa: S310 (fixed https URL)
+        f"https://api.github.com/repos/{repo}/actions/workflows/wtn-sync.yml/dispatches",
+        data=json.dumps({"ref": "main", "inputs": {"user": user}}).encode(),
+        headers={
+            "Authorization": f"Bearer {_dispatch_token()}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "tennis-tracker",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=5):  # noqa: S310 (fixed https URL)
+        pass  # 204: queued
+
+
 def _wtn_sync(table: Any, user: str) -> dict[str, Any]:
-    """Sync now: the WTN Lambda runs for this user alone, in the background (the app refreshes when it finishes)."""
+    """Sync now: starts the GitHub workflow in the background (the app refreshes when the sync record changes)."""
     if "tennisId" not in table.get_item(Key={"PK": f"USER#{user}", "SK": "PROFILE"}).get("Item", {}):
         return _json(400, {"error": "no TennisID on this profile"})
     key = {"PK": f"USER#{user}", "SK": "SYNC#WTN"}
@@ -437,10 +462,12 @@ def _wtn_sync(table: Any, user: str) -> dict[str, Any]:
         if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
         return _json(429, {"error": "a sync was just started"})
-    function = os.environ["WTN_FUNCTION"]
     try:
-        boto3.client("lambda").invoke(FunctionName=function, InvocationType="Event", Payload=json.dumps({"user": user}))
-    except ClientError:
+        _dispatch_wtn_workflow(user)
+    except ClientError, OSError, KeyError:  # SSM or GitHub refused, or the token/repo setting is missing
+        logging.getLogger().exception("could not start the WTN workflow")
+        _dispatch_token.cache_clear()  # a renewed token is picked up without waiting for a cold start
+        table.update_item(Key=key, UpdateExpression="REMOVE syncRequestedAt")  # free the slot: a retry shouldn't get a 429
         return _json(502, {"error": "could not start the sync"})
     return _json(202, {"started": True})
 
