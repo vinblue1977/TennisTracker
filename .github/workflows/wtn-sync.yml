@@ -55,7 +55,7 @@ jobs:
           uv venv --seed --python "$(which python)" .venv
           uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt  # boto3 (the Lambda runtime has it)
           uv pip install --python .venv/bin/python --require-hashes --no-deps -r layer/requirements-layer.txt
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5  # v6.3.1
         with:
           role-to-assume: ${{ secrets.AWS_WTN_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-2' }}
