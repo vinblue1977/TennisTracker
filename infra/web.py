@@ -235,7 +235,7 @@ class Web(Construct):
                 **push_env,
             },
             layers=[layer],
-            log_group=logs.LogGroup(self, "ApiLogs", retention=logs.RetentionDays.TWO_WEEKS),
+            log_group=logs.LogGroup(self, "ApiLogs", retention=logs.RetentionDays.ONE_WEEK),
         )
         self.api_fn: lambda_.Function = fn  # the deploy smoke test invokes it directly
         # Keep one container warm so opening the app is not a cold start (~2 s). Every 10 minutes from 10:00 to 04:59 UTC
@@ -324,7 +324,7 @@ class Web(Construct):
             f"{api.node.path}/GET--widget/Resource",
             [NagPackSuppression(id="AwsSolutions-APIG4", reason="Widget route: the handler checks a hashed, revocable token")],
         )
-        access_logs = logs.LogGroup(self, "ApiAccessLogs", retention=logs.RetentionDays.TWO_WEEKS)
+        access_logs = logs.LogGroup(self, "ApiAccessLogs", retention=logs.RetentionDays.ONE_WEEK)
         stage = apigw.HttpStage(
             self,
             "Stage",

@@ -1,6 +1,6 @@
 """Syncs WTN for every profile with a TennisID and records the result.
 
-Run by `wtn_sync.cli` on GitHub Actions (schedule and "Sync now"): ITF blocks AWS IPs, so the Lambda below is unused.
+Run by `wtn_sync.cli` on GitHub Actions (schedule and "Sync now"): ITF blocks AWS IPs, so there is no Lambda for it.
 """
 
 import os
@@ -17,12 +17,6 @@ from wtn_sync.parse import WtnShapeError, parse
 
 ALERT_AFTER_FAILURES = 2
 START_DATE = "2010-01-01"  # before any WTN rating
-
-
-def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
-    table = boto3.resource("dynamodb").Table(os.environ["TABLE_NAME"])  # pyright: ignore[reportAttributeAccessIssue]
-    only = (event or {}).get("user")  # set when the API asks for an immediate sync
-    return {"synced": [sync_user(table, p) for p in (_one(table, str(only)) if only else profiles(table))]}
 
 
 def _one(table: Any, user: str) -> list[dict[str, Any]]:

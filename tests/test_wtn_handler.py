@@ -45,7 +45,7 @@ def _profile(table):
 def test_sync_writes_ratings_matches_and_state(aws, monkeypatch: pytest.MonkeyPatch) -> None:
     table, _ = aws
     monkeypatch.setattr(h, "fetch_history", lambda tid, start, end: PAYLOAD)
-    result = h.handler({}, None)["synced"][0]
+    result = h.sync_user(table, _profile(table), NOW)
     assert result == {"user": "owner", "status": "ok", "matches": 5, "newMatches": 5, "changed": True}
     items = table.scan()["Items"]
     assert sum(i["SK"].startswith("MATCH#") for i in items) == 5
@@ -85,7 +85,7 @@ def test_profiles_without_tennis_id_are_skipped(aws, monkeypatch: pytest.MonkeyP
     table, _ = aws
     table.put_item(Item={"PK": "USER#other", "SK": "PROFILE"})
     monkeypatch.setattr(h, "fetch_history", lambda tid, start, end: PAYLOAD)
-    assert [r["user"] for r in h.handler({}, None)["synced"]] == ["owner"]
+    assert [p["PK"] for p in h.profiles(table)] == ["USER#owner"]
 
 
 def test_profiles_pages_through_the_whole_scan() -> None:
@@ -102,21 +102,6 @@ def test_profiles_pages_through_the_whole_scan() -> None:
     table = PagedTable()
     assert [p["PK"] for p in h.profiles(table)] == ["USER#a", "USER#b"]
     assert table.calls[1]["ExclusiveStartKey"] == {"PK": "x", "SK": "y"}
-
-
-def test_sync_now_runs_only_the_asked_user(aws, monkeypatch: pytest.MonkeyPatch) -> None:
-    table, _ = aws
-    table.put_item(Item={"PK": "USER#other", "SK": "PROFILE", "tennisId": "OTHER-ID"})
-    monkeypatch.setattr(h, "fetch_history", lambda tid, start, end: PAYLOAD)
-    assert [r["user"] for r in h.handler({"user": "owner"}, None)["synced"]] == ["owner"]
-
-
-def test_sync_now_for_a_user_without_tennis_id_does_nothing(aws, monkeypatch: pytest.MonkeyPatch) -> None:
-    table, _ = aws
-    table.put_item(Item={"PK": "USER#other", "SK": "PROFILE"})
-    monkeypatch.setattr(h, "fetch_history", lambda tid, start, end: PAYLOAD)
-    assert h.handler({"user": "other"}, None) == {"synced": []}
-    assert h.handler({"user": "nobody"}, None) == {"synced": []}
 
 
 def test_cli_syncs_everyone_prints_no_user_id_and_fails_the_run_on_error(aws, monkeypatch: pytest.MonkeyPatch, capsys) -> None:

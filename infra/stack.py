@@ -57,13 +57,12 @@ class TennisTrackerStack(Stack):
         )
         self.push_env = {"VAPID_KEY_PARAM": VAPID_PARAM, "VAPID_SUBJECT": "https://github.com/vinblue1977/TennisTracker"}
         # ITF's Cloudflare challenges AWS IPs (since 2026-12-02), so the WTN sync runs on GitHub Actions
-        # (.github/workflows/wtn-sync.yml, also started by "Sync now"). This Lambda is unused; remove it (ROADMAP).
+        # (.github/workflows/wtn-sync.yml, also started by "Sync now"), not in a Lambda.
         self.scheduled_fns: list[lambda_.Function] = []
-        self._scheduled("WtnSync", "wtn_sync.handler.handler", [], topic)
         calendar = self._scheduled(
-            "CalendarSync", "calendar_sync.handler.handler", [events.Schedule.rate(Duration.minutes(15))], topic
+            "CalendarSync", "calendar_sync.handler.handler", [events.Schedule.rate(Duration.minutes(30))], topic
         )
-        self._scheduled("Reminders", "push.reminders.handler", [events.Schedule.rate(Duration.minutes(15))], topic)
+        self._scheduled("Reminders", "push.reminders.handler", [events.Schedule.rate(Duration.minutes(30))], topic)
         self._backup(topic)
         self._crash_alarm(topic)
         site_dir = self.node.try_get_context("siteDir") or "frontend/dist"
@@ -127,7 +126,11 @@ class TennisTrackerStack(Stack):
             removal_policy=RemovalPolicy.RETAIN,
         )
         fn = self._scheduled(
-            "Backup", "backup.handler.handler", [events.Schedule.cron(minute="0", hour="6", week_day="SUN")], topic
+            "Backup",
+            "backup.handler.handler",
+            [events.Schedule.cron(minute="0", hour="6", week_day="SUN")],
+            topic,
+            retention=logs.RetentionDays.TWO_WEEKS,  # a weekly job: keep the run before the failing one
         )
         fn.add_environment("BACKUP_BUCKET", bucket.bucket_name)
         fn.add_to_role_policy(iam.PolicyStatement(actions=["s3:PutObject"], resources=[bucket.arn_for_objects("backups/*")]))
@@ -147,7 +150,7 @@ class TennisTrackerStack(Stack):
             threshold=1,
             evaluation_periods=1,
             treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-            alarm_description="A scheduled Lambda crashed (WTN sync, calendar sync, reminders or backup)",
+            alarm_description="A scheduled Lambda crashed (calendar sync, reminders or backup)",
         ).add_alarm_action(cw_actions.SnsAction(topic))  # pyright: ignore[reportArgumentType]
 
     def _alert_topic(self) -> sns.Topic:
@@ -161,8 +164,15 @@ class TennisTrackerStack(Stack):
         )
         return topic
 
-    def _scheduled(self, name: str, handler: str, schedules: list[events.Schedule], topic: sns.Topic) -> lambda_.Function:
-        """A Lambda on a schedule, with table access and 14-day logs (crashes are covered by `_crash_alarm`)."""
+    def _scheduled(
+        self,
+        name: str,
+        handler: str,
+        schedules: list[events.Schedule],
+        topic: sns.Topic,
+        retention: logs.RetentionDays = logs.RetentionDays.ONE_WEEK,
+    ) -> lambda_.Function:
+        """A Lambda on a schedule, with table access and 7-day logs (14 for the weekly backup); `_crash_alarm` covers crashes."""
         fn = lambda_.Function(
             self,
             name,
@@ -174,7 +184,7 @@ class TennisTrackerStack(Stack):
             timeout=Duration.seconds(60),
             environment={"TABLE_NAME": self.table.table_name, "ALERT_TOPIC_ARN": topic.topic_arn, **self.push_env},
             layers=[self.layer],  # pyright: ignore[reportArgumentType]
-            log_group=logs.LogGroup(self, f"{name}Logs", retention=logs.RetentionDays.TWO_WEEKS),
+            log_group=logs.LogGroup(self, f"{name}Logs", retention=retention),
         )
         self.table.grant_read_write_data(fn)
         grant_vapid(fn)

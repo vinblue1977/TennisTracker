@@ -226,7 +226,7 @@ export function ago(iso: string, now = new Date()): string {
   return `${Math.round(ms / (24 * HOUR))} days ago`;
 }
 
-/** Are the syncs alive? The calendar runs every 15 minutes (over 1 hour is late). */
+/** Are the syncs alive? The calendar runs every 30 minutes (over 1.5 hours is late). */
 export function syncHealth(profile: Profile, matches: Match[], now = new Date()): HealthRow[] {
   const age = (iso?: string) => (iso ? now.getTime() - new Date(iso).getTime() : Infinity);
   const row = (label: string, s: { status?: string; lastRunAt?: string; consecutiveFailures?: number }, lateHours: number): HealthRow => {
@@ -237,7 +237,7 @@ export function syncHealth(profile: Profile, matches: Match[], now = new Date())
     return { label, value: when + note, ok: !failing && !late };
   };
   const rows: HealthRow[] = [];
-  if (profile.calendar?.connected) rows.push(row('Calendar sync', profile.calendar, 1));
+  if (profile.calendar?.connected) rows.push(row('Calendar sync', profile.calendar, 1.5));
   const backedUp = profile.backup?.lastRunAt;
   if (!backedUp) rows.push({ label: 'Weekly backup', value: 'first one runs Sunday', ok: true });
   else rows.push(row('Weekly backup', { status: 'ok', lastRunAt: backedUp }, 8 * 24));

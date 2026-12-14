@@ -1,4 +1,4 @@
-"""Every 15 minutes: a match reminder 2 hours before the start."""
+"""Every 30 minutes: a match reminder 2 hours before the start."""
 
 import os
 from datetime import UTC, datetime, timedelta
@@ -23,7 +23,7 @@ def due(start: datetime, now: datetime) -> list[str]:
 def message(item: dict[str, Any], zone: ZoneInfo) -> tuple[str, str]:
     start = datetime.fromisoformat(item["start"]).astimezone(zone)
     where = f" · {item['location']}" if item.get("location") else ""
-    return f"In 2 hours {clock(start)}: {item['title']}", f"{start:%a %d %b}{where}"
+    return f"In about 2 hours {clock(start)}: {item['title']}", f"{start:%a %d %b}{where}"
 
 
 def clock(t: datetime) -> str:

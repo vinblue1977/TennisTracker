@@ -111,15 +111,13 @@ def test_no_deploy_role_without_repo() -> None:
     _template({}).resource_properties_count_is("AWS::IAM::Role", web_identity, 0)
 
 
-def test_wtn_lambda_has_no_schedule_and_alerts_on_crash() -> None:
+def test_no_wtn_lambda_and_logs_are_kept_a_week_and_crashes_alert() -> None:
     template = _template({"alertEmail": "alerts@example.com"})
-    template.has_resource_properties("AWS::Lambda::Function", {"Runtime": "python3.14", "Handler": "wtn_sync.handler.handler"})
-    functions = template.find_resources("AWS::Lambda::Function")
-    wtn_fn = next(k for k, v in functions.items() if v["Properties"]["Handler"] == "wtn_sync.handler.handler")
-    for rule in template.find_resources("AWS::Events::Rule").values():  # the scheduled sync runs on GitHub (ITF blocks AWS)
-        assert all(wtn_fn not in str(t) for t in rule["Properties"]["Targets"])
+    handlers = [v["Properties"].get("Handler") for v in template.find_resources("AWS::Lambda::Function").values()]
+    assert "wtn_sync.handler.handler" not in handlers  # the sync runs on GitHub (ITF blocks AWS)
     template.has_resource_properties("AWS::SNS::Subscription", {"Protocol": "email", "Endpoint": "alerts@example.com"})
-    template.has_resource_properties("AWS::Logs::LogGroup", {"RetentionInDays": 14})
+    template.has_resource_properties("AWS::Logs::LogGroup", {"RetentionInDays": 7})
+    template.has_resource_properties("AWS::Logs::LogGroup", {"RetentionInDays": 14})  # the weekly backup
 
 
 def test_wtn_sync_role_is_table_and_push_key_only_and_main_branch_only() -> None:
@@ -144,8 +142,11 @@ def test_two_alarms_total() -> None:
     template.resource_count_is("AWS::CloudWatch::Alarm", 2)
     template.has_resource_properties("AWS::CloudWatch::Alarm", {"MetricName": "Errors", "Threshold": 3, "Period": 300})
     template.has_resource_properties(
-        "AWS::CloudWatch::Alarm", {"Threshold": 1, "Metrics": Match.array_with([Match.object_like({"Id": "e3"})])}
+        "AWS::CloudWatch::Alarm", {"Threshold": 1, "Metrics": Match.array_with([Match.object_like({"Id": "e2"})])}
     )
+    alarms = template.find_resources("AWS::CloudWatch::Alarm")
+    ids = {m.get("Id") for a in alarms.values() for m in a["Properties"].get("Metrics", [])}
+    assert "e3" not in ids  # three scheduled Lambdas: calendar sync, reminders, backup
 
 
 def test_budget_and_widget_throttle() -> None:
@@ -224,9 +225,9 @@ def test_sign_in_page_is_dark() -> None:
     )
 
 
-def test_reminders_run_every_15_minutes_and_lambdas_can_only_read_the_signing_key() -> None:
+def test_reminders_run_every_30_minutes_and_lambdas_can_only_read_the_signing_key() -> None:
     template = _template()
-    template.has_resource_properties("AWS::Events::Rule", {"ScheduleExpression": "rate(15 minutes)"})
+    template.has_resource_properties("AWS::Events::Rule", {"ScheduleExpression": "rate(30 minutes)"})
     template.has_resource_properties("AWS::Lambda::Function", {"Handler": "push.reminders.handler", "Layers": Match.any_value()})
     policies = template.find_resources("AWS::IAM::Policy")
     statements = [s for p in policies.values() for s in p["Properties"]["PolicyDocument"]["Statement"]]
