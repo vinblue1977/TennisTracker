@@ -12,7 +12,7 @@ Finished items move to **Done**. Cost so far ≈ $0; target ≈ $0.05–0.15/mon
 - [x] README refresh; `make check` runs all CI checks locally
 - [x] Sign-in account and passkey created
 - [x] iPhone app: sign-in, Home, Matches, Match detail, notes, best-match stars; dark only; stricter CSP + security lints
-- [x] Calendar sync: every 15 minutes from a public iCloud calendar; Next match on Home; Upcoming tab
+- [x] Calendar sync: every 30 minutes from a public iCloud calendar; Next match on Home; Upcoming tab
 - [x] Dark sign-in page
 - [x] Push notifications: match reminders (2 h before), WTN changes, test button
 - [x] Doubles UTR and NTRP entered by hand (Me tab), shown on Home
@@ -87,7 +87,6 @@ Finished items move to **Done**. Cost so far ≈ $0; target ≈ $0.05–0.15/mon
 ## Watch
 
 - [x] "Sync now" for WTN starts the wtn-sync GitHub workflow (token in SSM /tennis-tracker/github-dispatch-token)
-- [ ] Remove the unused WtnSync Lambda (handler(), SNS alert, its alarm slot)
 - [ ] Watch: GitHub disables scheduled workflows after 60 days without repo activity (wtn-sync.yml); Dependabot keeps it alive
 - [ ] ITF reply on API access (emailed Dec 2026); if granted, drop the browser headers and move the sync back to the Lambda
 - [ ] Renew the outside-PR block before 15 Apr 2027

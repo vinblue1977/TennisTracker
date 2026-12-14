@@ -100,7 +100,7 @@ def test_reminders_send_once_each(table, sent) -> None:
     assert r.run(table, datetime(2026, 10, 16, 1, 5, tzinfo=UTC)) == 0  # no evening-before reminder
     soon = datetime(2026, 10, 17, 0, 10, tzinfo=UTC)  # 2 hours before
     assert r.run(table, soon) == 1 and r.run(table, soon) == 0
-    assert sent[0] == {"title": "In 2 hours 9:00pm: League final", "body": "Fri 16 Oct · Test Club", "url": "/#/upcoming"}
+    assert sent[0] == {"title": "In about 2 hours 9:00pm: League final", "body": "Fri 16 Oct · Test Club", "url": "/#/upcoming"}
 
 
 def test_push_api_turns_on_tests_and_turns_off(table, sent) -> None:
